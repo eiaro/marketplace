@@ -49,4 +49,4 @@ or missing credentials · `3` check failure · `4` partial success (reserved).
 - [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ## License
-Not yet decided; MIT is proposed ([ADR-0005](docs/adr/0005-license-and-project-name.md)).
+[MIT](LICENSE) ([ADR-0005](docs/adr/0005-license-and-project-name.md)).

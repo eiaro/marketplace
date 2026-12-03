@@ -4,9 +4,10 @@ version = "0.0.1"
 description = "Headless marketplace integration service for InvenTree (Phase 0: read-only foundation)."
 readme = "README.md"
 requires-python = ">=3.11"
-# License intentionally not declared yet: MIT is proposed in ADR-0005 and awaits owner approval.
+license = "MIT"  # ADR-0005
+license-files = ["LICENSE"]
 classifiers = [
-    "Private :: Do Not Upload",
+    "Private :: Do Not Upload",  # until the project name is decided (ADR-0005)
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
