@@ -124,3 +124,12 @@ def test_timeouts_are_transient(http_options: HttpOptions) -> None:
 def test_client_exposes_no_write_methods() -> None:
     public = {name for name in dir(ReadOnlyHttpClient) if not name.startswith("_")}
     assert public == {"get_json", "close"}
+
+
+def test_json_numbers_with_fractions_become_decimal(http_options: HttpOptions) -> None:
+    from decimal import Decimal
+
+    handler, _ = sequence(httpx.Response(200, text='{"price": 0.1, "n": 3, "big": 1e2}'))
+    body = make_client(handler, http_options, []).get_json("x")
+    assert body == {"price": Decimal("0.1"), "n": 3, "big": Decimal("1E+2")}
+    assert isinstance(body["n"], int)

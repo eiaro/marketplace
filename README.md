@@ -31,15 +31,16 @@ uv run marketplace capabilities --provider lectronz
 | Command | Effect |
 |---|---|
 | `marketplace doctor [--json]` | Checks config, InvenTree version/auth/roles and each store's read access. Read-only. |
+| `marketplace listings list [--provider P] [--store ID] [--json]` | Lists listings of enabled stores (all pages, bounded). Read-only; prices are exact decimals (strings in JSON). |
 | `marketplace config validate` | Validates the file and checks credentials are present (not printed). |
 | `marketplace config show` | Prints the effective configuration as JSON, without credentials. |
 | `marketplace capabilities [--provider P] [--json]` | Shows the recorded provider capability matrix and its evidence. |
 | `marketplace version` | Prints the version. |
 
-JSON goes to stdout; logs and errors go to stderr.
+JSON goes to stdout; logs, warnings and errors go to stderr. Output is always UTF-8.
 
 Exit codes: `0` success (warnings possible) · `1` internal error · `2` invalid configuration
-or missing credentials · `3` check failure · `4` partial success (reserved).
+or missing credentials · `3` failure · `4` partial success (some stores failed).
 
 ## Documentation
 - [Configuration](docs/configuration.md)

@@ -13,5 +13,10 @@ All notable changes are documented here. Versioning will follow SemVer once rele
 - Read-only HTTP client (TLS, timeouts, no redirects, bounded backoff for reads, error classes).
 - InvenTree adapter: server info/API version, current user, roles (API 570).
 - Lectronz adapter: read-only connectivity probe; capability matrix with evidence.
+- `marketplace listings list`: reads all listings per store with bounded pagination (page size
+  100, verified maximum 150), scoped external IDs, exact Decimal prices, per-store errors
+  (exit 4 on partial success) and warnings when the listing set changes during the read.
+- Provider text is stripped of control characters before terminal output; output is always UTF-8
+  (fixes a crash when piping non-cp1252 characters such as "Ω" on Windows).
 - CLI: `doctor`, `config validate`, `config show`, `capabilities`, `version`.
 - API contract documentation for InvenTree 1.7.4 and Lectronz v1.

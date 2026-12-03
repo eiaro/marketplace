@@ -101,7 +101,14 @@ The reference parses monetary values as binary floats; this project will use `De
 9. **Token scopes:** whether a token can be restricted to read-only is unknown.
 10. **Multiple stores:** whether one token can access several stores (`store_id`) is unknown.
 
-## Phase 0 adapter behaviour
+## Adapter behaviour
+`LectronzReader.list_listings()` pages through `GET products` with `limit=100` until
+`offset >= total_count` (at most 200 pages), checks that the echoed `offset` matches, rejects
+missing or mistyped critical fields (`id`, `title`, `status`, `price`, `currency`,
+`stock_available`), ignores unknown fields, and warns if `total_count` changes, a page is empty
+early, or an id repeats. Product options become variants with ids scoped as
+`<product id>.<choice id>` (the option model itself is unverified).
+
 `LectronzReader.probe()` sends `GET products?offset=0&limit=1` and `GET orders?offset=0&limit=1`,
 validates the envelopes and returns counts only. Order contents (personal data) are discarded
 immediately and never logged.

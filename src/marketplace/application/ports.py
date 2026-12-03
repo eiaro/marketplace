@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from marketplace.domain.capabilities import CapabilityMatrix
+from marketplace.domain.listings import Listing
 
 
 @dataclass(frozen=True)
@@ -53,3 +54,21 @@ class ProviderReader(Protocol):
     def capabilities(self) -> CapabilityMatrix: ...
 
     def probe(self) -> ProviderProbeResult: ...
+
+
+@dataclass(frozen=True)
+class ListingReadResult:
+    listings: tuple[Listing, ...]
+    warnings: tuple[str, ...] = ()
+
+
+class ListingReader(Protocol):
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def store_id(self) -> str: ...
+
+    def list_listings(self) -> ListingReadResult:
+        """Read all listings of the store (bounded pagination). Read-only."""
+        ...

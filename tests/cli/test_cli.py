@@ -127,3 +127,91 @@ def test_capabilities_json() -> None:
 def test_capabilities_unknown_provider() -> None:
     result = runner.invoke(cli.app, ["capabilities", "--provider", "shopify"])
     assert result.exit_code == cli.ExitCode.CONFIG
+
+
+def test_listings_list_table_and_json(
+    requests_seen: list[httpx.Request], env: dict[str, str]
+) -> None:
+    table = runner.invoke(cli.app, ["listings", "list"], env=env)
+    assert table.exit_code == 0, table.output
+    assert "placeholder-title" in table.stdout
+    assert "12.5 EUR" in table.stdout
+    assert "1 listing(s) from 1 store(s)" in table.stdout
+
+    as_json = runner.invoke(cli.app, ["listings", "list", "--json"], env=env)
+    (store,) = json.loads(as_json.stdout)["stores"]
+    (listing,) = store["listings"]
+    assert listing["ref"] == "lectronz:lectronz-main:product:1001"
+    assert listing["price"] == {"amount": "12.5", "currency": "EUR"}
+    # Listings need no InvenTree access, and nothing but GET is sent.
+    assert {r.url.host for r in requests_seen} == {"lectronz.com"}
+    assert {r.method for r in requests_seen} == {"GET"}
+    assert LECTRONZ_TOKEN not in table.output + as_json.output
+
+
+def test_listings_list_strips_terminal_control_characters(
+    requests_seen: list[httpx.Request], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = load_fixture("lectronz/products_page.json")
+    page["products"][0]["title"] = "evil\x1b[2Jtitle\r\nnext"
+    monkeypatch.setitem(ROUTES, ("lectronz.com", "/api/v1/products"), (200, page))
+    result = runner.invoke(cli.app, ["listings", "list"], env=env)
+    assert result.exit_code == 0
+    assert "\x1b" not in result.stdout
+    assert "evil [2Jtitle  next" in result.stdout
+
+
+def test_listings_list_partial_failure_exit_codes(
+    env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["Authorization"] == "Bearer second-token":
+            return httpx.Response(401, json=load_fixture("lectronz/error_401.json"))
+        status, body = ROUTES[(request.url.host, request.url.path)]
+        return httpx.Response(status, json=body)
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(cli, "LectronzReader", partial(LectronzReader, transport=transport))
+    config = (REPO_ROOT / "config.example.toml").read_text(encoding="utf-8")
+    config += '\n[[stores]]\nid = "second"\nprovider = "lectronz"\ntoken_env = "SECOND_TOKEN"\n'
+    path = tmp_path / "two.toml"
+    path.write_text(config, encoding="utf-8")
+    env["MARKETPLACE_CONFIG"] = str(path)
+
+    missing = runner.invoke(cli.app, ["listings", "list"], env=env)  # SECOND_TOKEN unset
+    assert missing.exit_code == cli.ExitCode.CONFIG
+    assert "store second" in missing.stderr
+
+    env["SECOND_TOKEN"] = "second-token"
+    partial_result = runner.invoke(cli.app, ["listings", "list"], env=env)
+    assert partial_result.exit_code == cli.ExitCode.PARTIAL
+    assert "placeholder-title" in partial_result.stdout
+    assert "HTTP 401" in partial_result.stderr
+
+    only_second = runner.invoke(cli.app, ["listings", "list", "--store", "second"], env=env)
+    assert only_second.exit_code == cli.ExitCode.FAILURE
+
+    only_first = runner.invoke(cli.app, ["listings", "list", "--store", "lectronz-main"], env=env)
+    assert only_first.exit_code == cli.ExitCode.OK
+
+
+def test_listings_list_unknown_store(env: dict[str, str]) -> None:
+    result = runner.invoke(cli.app, ["listings", "list", "--store", "nope"], env=env)
+    assert result.exit_code == cli.ExitCode.CONFIG
+
+
+def test_piped_output_is_utf8_even_on_legacy_code_pages() -> None:
+    import subprocess
+    import sys
+
+    script = (
+        "from marketplace.cli.main import _ensure_utf8_output\n"
+        "_ensure_utf8_output()\n"
+        "print('10 k\u03a9 \u2013 \u00b5F')\n"
+    )
+    env = {k: v for k, v in __import__("os").environ.items() if k != "PYTHONIOENCODING"}
+    env["PYTHONUTF8"] = "0"
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter and script
+        [sys.executable, "-c", script], capture_output=True, check=True, env=env
+    )
+    assert completed.stdout.decode("utf-8").strip() == "10 k\u03a9 \u2013 \u00b5F"

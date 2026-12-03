@@ -8,11 +8,13 @@ respected, and authentication failures are never retried.
 
 from __future__ import annotations
 
+import json
 import random
 import ssl
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
@@ -107,7 +109,11 @@ class ReadOnlyHttpClient:
         return ceiling * self._jitter()  # "full jitter"
 
     def get_json(self, path: str, params: Mapping[str, str | int] | None = None) -> Any:
-        """GET a JSON document. Raises IntegrationError with a classified error."""
+        """GET a JSON document. Raises IntegrationError with a classified error.
+
+        JSON numbers with a fraction or exponent are parsed as Decimal, never as binary float,
+        so monetary values keep their exact representation.
+        """
         label = f"GET {path}"
         attempt = 0
         while True:
@@ -128,7 +134,7 @@ class ReadOnlyHttpClient:
             else:
                 if response.is_success:
                     try:
-                        return response.json()
+                        return json.loads(response.content, parse_float=Decimal)
                     except ValueError:
                         raise ContractError(
                             f"{label} returned a non-JSON body", system=self._system
