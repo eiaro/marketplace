@@ -49,9 +49,12 @@ def test_duplicate_entries_rejected() -> None:
         CapabilityMatrix("p", "v1", (entry, entry))
 
 
-def test_lectronz_has_no_verified_capabilities_yet() -> None:
-    # Nothing is runtime-verified against an authenticated account (docs/api/lectronz.md).
-    assert all(c.state is not CapabilityState.SUPPORTED_VERIFIED for c in LECTRONZ_V1.capabilities)
+def test_lectronz_has_no_verified_writes() -> None:
+    # Only reads observed with an authenticated account are verified (docs/api/lectronz.md).
+    verified = {
+        c.feature for c in LECTRONZ_V1.capabilities if c.state is CapabilityState.SUPPORTED_VERIFIED
+    }
+    assert verified == {Feature.LIST_LISTINGS, Feature.GET_INVENTORY, Feature.PAGINATION}
     for feature in WRITE_FEATURES:
         with pytest.raises(CapabilityError):
             LECTRONZ_V1.require_write(feature)

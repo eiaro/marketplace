@@ -82,3 +82,26 @@ def test_capabilities_are_attached(http_options: HttpOptions) -> None:
     assert reader.capabilities.provider == "lectronz"
     assert reader.provider == "lectronz"
     assert reader.store_id == "lectronz-main"
+
+
+def test_observed_400_for_oversized_limit_is_permanent(http_options: HttpOptions) -> None:
+    reader, seen = reader_for(
+        http_options, {"/api/v1/products": (400, load_fixture("lectronz/error_400_limit.json"))}
+    )
+    with pytest.raises(IntegrationError) as info:
+        reader.probe()
+    assert info.value.status_code == 400
+    assert not info.value.is_authentication_failure
+    assert len(seen) == 1
+
+
+def test_sanitized_real_product_page_has_observed_shape() -> None:
+    page = load_fixture("lectronz/products_page.json")
+    assert set(page) == {"limit", "offset", "total_count", "products"}
+    product = page["products"][0]
+    # Observed 2026-12-03: fields unknown to the reference plugin, nullable published_at,
+    # links present but empty; thumbnail/oshwa_uid absent.
+    assert {"merchant_pid", "non_standardised_manufacturer_pid"} <= set(product)
+    assert product["published_at"] is None
+    assert product["links"] == {}
+    assert "thumbnail" not in product

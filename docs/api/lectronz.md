@@ -1,14 +1,14 @@
 # Lectronz API v1 contract
 
-Last checked: **2026-12-03**. **No capability is runtime-verified against an authenticated
-account.** The authoritative capability list is `src/marketplace/adapters/providers/lectronz/capabilities.py`
+Last checked: **2026-12-03**, including read-only requests with the owner's store token (the
+store had one draft product and no orders). The authoritative capability list is `src/marketplace/adapters/providers/lectronz/capabilities.py`
 (`marketplace capabilities --provider lectronz`).
 
 ## Official documentation
 Not available to us. `https://lectronz.com/api/v1/` and `/api/v1/docs`, `/api/docs` return
 HTTP 401 without credentials; `/docs/api` returns 404. No public OpenAPI document was found.
 **Action for the owner:** obtain the API documentation from the Lectronz seller dashboard or
-support, and supply an API token for an approved store so the read contract can be verified.
+support. Order fields remain unobserved until the store has at least one order.
 
 ## Runtime-verified without credentials (2026-12-03)
 - Base URL `https://lectronz.com/api/v1/`, HTTPS with HSTS.
@@ -16,6 +16,31 @@ support, and supply an API token for an approved store so the read contract can 
   `{"errors":[{"status":401,"title":"Unauthorized","detail":"Bearer authentication failed"}]}`
   (JSON:API-style error envelope). Stored as `tests/fixtures/lectronz/error_401.json`.
 - An invalid token on `GET /products` also gives 401 (observed via `marketplace doctor`).
+
+## Runtime-verified with an authenticated store token (2026-12-03)
+Only `GET` requests were sent; no values were stored except sanitized fixtures.
+
+- **List envelope:** `GET products` → `{"limit", "offset", "total_count", "products": [...]}`;
+  `GET orders` → `{"limit", "offset", "total_count", "orders": [...]}` (all ints + list).
+- **Pagination:** `offset`/`limit` query parameters are honoured and echoed. Default `limit` is
+  20; maximum is 150 (`limit=151` → 400 `"Limit cannot be greater than 150"`); `limit=0` returns
+  an empty page with `total_count`; negative `offset` → 400 `"Offset cannot be negative"`.
+  Sort order is not observed.
+- **Errors:** 400 and 401 use `{"errors":[{"status","title","detail"}]}`.
+- **No rate-limit headers** (`X-RateLimit-*`, `Retry-After`, `Link`) on 200/400 responses.
+- **Product fields observed** (types): `id` int, `store_id` int, `store_url` str, `title` str,
+  `status` str (`draft` seen), `price` JSON number, `currency` str (`EUR` seen), `slug` str,
+  `stock_available` int, `total_sold` int, `sku` str, `short_description` str, `description` str,
+  `links` object (empty), `images` list, `weight` number, `weight_unit` str (`kg` seen),
+  `hs_code` str, `merchant_pid` str, `non_standardised_manufacturer_pid` str,
+  `product_options` list (empty here), `published_at` null (draft), `created_at`/`updated_at`
+  ISO 8601 UTC with milliseconds (`YYYY-MM-DDTHH:MM:SS.mmmZ`), `url` str.
+- **Differences from the reference model:** `merchant_pid` and
+  `non_standardised_manufacturer_pid` are new (the reference's `Product(**kwargs)` would fail on
+  them); `published_at` can be null; `thumbnail` and `oshwa_uid` can be absent. Our models must
+  ignore unknown fields and treat these as optional.
+- **Money:** prices are JSON numbers. Parse them from the raw JSON as `Decimal` (e.g.
+  `json.loads(..., parse_float=Decimal)`), never via binary float.
 
 ## Evidence from the reference plugin (not verified)
 `30350n/inventree_lectronz` (MIT, "Copyright 2024 Max Schlecht") at commit
@@ -58,10 +83,12 @@ The reference parses monetary values as binary floats; this project will use `De
 2. **Option identity on orders:** order item options carry only `name`/`choice` strings, while
    product options have choice `id`s. Mapping order lines to variants by display strings is
    fragile; needs confirmation.
+0. **Order schema:** unobserved — the store has no orders yet. The order and line fields below
+   come only from the reference plugin. Capture a sanitized order once one exists.
 3. **Full order status enum:** only `payment_success`, `fulfilled`, `refunded` are known.
    Pending, cancelled, partially-refunded states are unknown.
-4. **Pagination order and stability:** sort order, maximum `limit`, and behaviour under
-   concurrent inserts are unknown; no `updated_since`-style filter is known. Offset pagination
+4. **Pagination order and stability:** sort order and behaviour under concurrent inserts are
+   unknown (page size is verified: default 20, max 150); no `updated_since`-style filter is known. Offset pagination
    over a mutable list can skip or repeat orders — Phase 1 needs overlap/replay and periodic full
    reconciliation.
 5. **Stock writes:** no evidence of any endpoint to set `stock_available` (product or option).
@@ -69,8 +96,8 @@ The reference parses monetary values as binary floats; this project will use `De
 6. **Fulfilment:** whether parameters belong in the query string or a JSON body, whether
    tracking is mandatory, idempotency of repeated PATCH, and partial fulfilment are unknown.
 7. **Listing creation/price updates, webhooks, rate limits:** no evidence.
-8. **`links` field:** required by the reference model but AGENTS.md notes it may be missing;
-   our models must treat it as optional.
+8. **`links` field:** present but empty on the observed product; AGENTS.md notes it may be
+   missing, so our models must treat it (and its keys) as optional.
 9. **Token scopes:** whether a token can be restricted to read-only is unknown.
 10. **Multiple stores:** whether one token can access several stores (`store_id`) is unknown.
 

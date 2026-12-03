@@ -1,1 +1,34 @@
-{"products": [{"id": 1001, "title": "Placeholder product", "status": "active", "stock_available": 10, "unexpected_future_field": true}]}
+{
+  "limit": 1,
+  "offset": 0,
+  "total_count": 1,
+  "products": [
+    {
+      "id": 1001,
+      "store_id": 501,
+      "store_url": "https://example.invalid/store_url",
+      "title": "placeholder-title",
+      "status": "draft",
+      "price": 12.5,
+      "currency": "EUR",
+      "slug": "placeholder-slug",
+      "stock_available": 10,
+      "total_sold": 10,
+      "sku": "placeholder-sku",
+      "short_description": "placeholder-short_description",
+      "description": "placeholder-description",
+      "links": {},
+      "images": [],
+      "weight": 12.5,
+      "weight_unit": "kg",
+      "hs_code": "placeholder-hs_code",
+      "merchant_pid": "placeholder-merchant_pid",
+      "non_standardised_manufacturer_pid": "placeholder-non_standardised_manufacturer_pid",
+      "product_options": [],
+      "published_at": null,
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "url": "https://example.invalid/url"
+    }
+  ]
+}

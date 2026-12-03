@@ -120,7 +120,8 @@ def test_capabilities_json() -> None:
     (matrix,) = json.loads(result.stdout)
     states = {c["feature"]: c["state"] for c in matrix["capabilities"]}
     assert states["set_inventory"] == "unknown"
-    assert "supported_verified" not in states.values()
+    assert states["list_listings"] == "supported_verified"
+    assert all(c["state"] != "supported_verified" for c in matrix["capabilities"] if c["write"])
 
 
 def test_capabilities_unknown_provider() -> None:

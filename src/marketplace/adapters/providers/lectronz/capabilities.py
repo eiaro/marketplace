@@ -2,9 +2,10 @@
 
 Official Lectronz API documentation could not be read on 2026-12-03 (all candidate
 documentation URLs answered HTTP 401/404 without credentials). Evidence therefore comes from
-(a) unauthenticated runtime probes and (b) the MIT-licensed reference plugin
-30350n/inventree_lectronz at commit d127b7c43f2ee053bc0a81200116fd992a087ba0. Nothing here is
-SUPPORTED_VERIFIED until checked against an approved account.
+(a) read-only runtime probes, unauthenticated and with the owner's store token (2026-12-03;
+the store had one draft product and no orders), and (b) the MIT-licensed reference plugin
+30350n/inventree_lectronz at commit d127b7c43f2ee053bc0a81200116fd992a087ba0.
+SUPPORTED_VERIFIED is used only for behaviour observed with an authenticated account.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from marketplace.domain.capabilities import (
 
 _CHECKED = date(2026, 12, 3)
 _REF = "reference plugin inventree_lectronz@d127b7c (lectronz_v1.py)"
+_RUN = "runtime, authenticated 2026-12-03"
+VERIFIED = CapabilityState.SUPPORTED_VERIFIED
 DOC = CapabilityState.DOCUMENTED_UNVERIFIED
 UNKNOWN = CapabilityState.UNKNOWN
 
@@ -29,31 +32,42 @@ LECTRONZ_V1 = CapabilityMatrix(
     capabilities=(
         Capability(
             Feature.LIST_LISTINGS,
-            DOC,
-            f"{_REF}: GET products?offset=&limit=, envelope key 'products'",
+            VERIFIED,
+            f"{_RUN}: GET products -> {{limit, offset, total_count, products[]}}",
             _CHECKED,
+            notes="Observed fields beyond the reference model: merchant_pid, "
+            "non_standardised_manufacturer_pid. published_at may be null (draft).",
         ),
         Capability(
             Feature.LIST_ORDERS,
             DOC,
-            f"{_REF}: GET orders?offset=&limit=, envelope key 'orders'",
+            f"{_RUN}: GET orders -> {{limit, offset, total_count, orders[]}}; {_REF}: order fields",
             _CHECKED,
+            notes="Envelope verified, but the store has no orders, so the order and line "
+            "schema is not yet observed.",
         ),
         Capability(Feature.GET_ORDER, DOC, f"{_REF}: GET orders/{{id}}", _CHECKED),
         Capability(
             Feature.GET_INVENTORY,
-            DOC,
-            f"{_REF}: product.stock_available (number)",
+            VERIFIED,
+            f"{_RUN}: product.stock_available (integer)",
             _CHECKED,
         ),
         Capability(
             Feature.PAGINATION,
-            DOC,
-            f"{_REF}: offset/limit, page size 25, stop on short page",
+            VERIFIED,
+            f"{_RUN}: offset/limit with total_count; default limit 20, maximum 150 "
+            "(HTTP 400 above), negative offset is HTTP 400",
             _CHECKED,
-            notes="Maximum page size, sort order and stability under concurrent inserts unknown.",
+            notes="Sort order and stability under concurrent inserts unknown.",
         ),
-        Capability(Feature.STABLE_LISTING_IDS, DOC, f"{_REF}: product.id (integer)", _CHECKED),
+        Capability(
+            Feature.STABLE_LISTING_IDS,
+            DOC,
+            f"{_RUN}: product.id is an integer",
+            _CHECKED,
+            notes="Stability across edits/status changes not yet observed.",
+        ),
         Capability(
             Feature.STABLE_VARIANT_IDS,
             DOC,
@@ -90,7 +104,13 @@ LECTRONZ_V1 = CapabilityMatrix(
         ),
         Capability(Feature.CANCELLATION_STATUS, UNKNOWN, "no evidence", _CHECKED),
         Capability(Feature.WEBHOOKS, UNKNOWN, "no evidence", _CHECKED),
-        Capability(Feature.RATE_LIMIT_HEADERS, UNKNOWN, "no evidence", _CHECKED),
+        Capability(
+            Feature.RATE_LIMIT_HEADERS,
+            UNKNOWN,
+            f"{_RUN}: no rate-limit or Retry-After headers on 200/400 responses",
+            _CHECKED,
+            notes="Limits may still exist; behaviour under throttling not observed.",
+        ),
         Capability(Feature.SET_INVENTORY, UNKNOWN, "no evidence", _CHECKED),
         Capability(
             Feature.FULFILL_SHIPMENT,

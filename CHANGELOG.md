@@ -5,6 +5,7 @@ All notable changes are documented here. Versioning will follow SemVer once rele
 ## [Unreleased]
 
 ### Added
+- Lectronz contract verified with an authenticated store token (read-only): list envelope, pagination limits, product fields; sanitized real product fixture.
 - MIT license (owner approval 2026-12-03, ADR-0005).
 - Phase 0 foundation: Python project (uv, ruff, mypy, pytest), CI and Dependabot configuration.
 - ADRs 0001–0008 (0005 and 0008 proposed).
