@@ -1,0 +1,23 @@
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local configuration, secrets and state — never commit
+marketplace.toml
+.env
+.env.*
+*.db
+*.sqlite3
+secrets/
+
+# Raw captures must be sanitized before they become fixtures
+captures/

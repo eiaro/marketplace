@@ -1,0 +1,66 @@
+[project]
+name = "marketplace"  # Working name; final project name pending owner approval (ADR-0005).
+version = "0.0.1"
+description = "Headless marketplace integration service for InvenTree (Phase 0: read-only foundation)."
+readme = "README.md"
+requires-python = ">=3.11"
+# License intentionally not declared yet: MIT is proposed in ADR-0005 and awaits owner approval.
+classifiers = [
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+    "httpx>=0.28,<1",
+    "pydantic>=2.10,<3",
+    "typer>=0.15,<1",
+]
+
+[project.scripts]
+marketplace = "marketplace.cli.main:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pytest>=8.3",
+    "ruff>=0.11",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/marketplace"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF", "PT", "SIM", "TID"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Domain code must stay free of infrastructure (AGENTS.md section 3); see tests/test_architecture.py.
+"requests".msg = "Use httpx via marketplace.adapters.http."
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "live: opt-in checks against a real, explicitly approved environment (never run in CI)",
+]

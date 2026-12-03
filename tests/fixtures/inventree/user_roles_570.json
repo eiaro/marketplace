@@ -1,0 +1,21 @@
+{
+  "user": 7,
+  "username": "marketplace-service",
+  "roles": {
+    "admin": null,
+    "part_category": ["view"],
+    "part": ["view"],
+    "pricing": null,
+    "bom": null,
+    "stock_location": ["view"],
+    "stock": ["view"],
+    "build": null,
+    "purchase_order": null,
+    "sales_order": ["view", "add", "change"],
+    "return_order": null,
+    "transfer_order": null
+  },
+  "permissions": {},
+  "is_staff": false,
+  "is_superuser": false
+}

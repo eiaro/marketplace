@@ -1,0 +1,11 @@
+{
+  "pk": 7,
+  "username": "marketplace-service",
+  "first_name": "",
+  "last_name": "",
+  "email": "",
+  "groups": [{"pk": 3, "name": "marketplace"}],
+  "is_staff": false,
+  "is_superuser": false,
+  "is_active": true
+}

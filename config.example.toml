@@ -1,0 +1,39 @@
+# Example configuration. Placeholders only — copy to marketplace.toml and adapt.
+# Credentials never go in this file: set the named environment variables or mount secret files.
+# Unknown keys are rejected. See docs/configuration.md.
+
+schema_version = 1
+
+[inventree]
+url = "https://inventree.example.com"
+# Token for a dedicated least-privilege InvenTree service account.
+token_env = "MARKETPLACE_INVENTREE_TOKEN"
+# token_file = "/run/secrets/inventree_token"   # takes precedence over token_env when set
+# ca_bundle = "/etc/ssl/private-ca.pem"         # custom CA; TLS verification is always on
+# allow_insecure_http = false                   # only for a trusted private network
+
+[policy]
+# Phase 0 supports read-only mode only; no external writes are implemented.
+mode = "read-only"
+
+[http.timeouts]
+connect = 5.0
+read = 30.0
+
+[http.retry]
+# Applies to idempotent reads only.
+max_attempts = 3
+backoff_base_seconds = 0.5
+backoff_max_seconds = 30.0
+max_retry_after_seconds = 120.0
+
+[logging]
+level = "INFO"
+format = "json"   # json | text; logs go to stderr
+
+[[stores]]
+id = "lectronz-main"
+provider = "lectronz"
+enabled = true
+token_env = "MARKETPLACE_LECTRONZ_MAIN_TOKEN"
+# token_file = "/run/secrets/lectronz_main_token"
