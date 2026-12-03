@@ -1,10 +1,12 @@
 """Lectronz API v1 capability matrix. Keep in sync with docs/api/lectronz.md.
 
-Official Lectronz API documentation could not be read on 2026-12-03 (all candidate
-documentation URLs answered HTTP 401/404 without credentials). Evidence therefore comes from
+Evidence, in order of strength (all 2026-12-03):
 (a) read-only runtime probes, unauthenticated and with the owner's store token (2026-12-03;
 the store had one draft product and no orders), and (b) the MIT-licensed reference plugin
-30350n/inventree_lectronz at commit d127b7c43f2ee053bc0a81200116fd992a087ba0.
+30350n/inventree_lectronz at commit d127b7c43f2ee053bc0a81200116fd992a087ba0, superseded where
+(c) the official API reference https://lectronz.com/api_docs ("Version 1", self-described as
+work in progress and not guaranteed complete or accurate) says otherwise.
+UNSUPPORTED means the official reference explicitly limits or omits the capability.
 SUPPORTED_VERIFIED is used only for behaviour observed with an authenticated account.
 """
 
@@ -22,6 +24,8 @@ from marketplace.domain.capabilities import (
 _CHECKED = date(2026, 12, 3)
 _REF = "reference plugin inventree_lectronz@d127b7c (lectronz_v1.py)"
 _RUN = "runtime, authenticated 2026-12-03"
+_DOCS = "api_docs"
+UNSUPPORTED = CapabilityState.UNSUPPORTED
 VERIFIED = CapabilityState.SUPPORTED_VERIFIED
 DOC = CapabilityState.DOCUMENTED_UNVERIFIED
 UNKNOWN = CapabilityState.UNKNOWN
@@ -41,17 +45,19 @@ LECTRONZ_V1 = CapabilityMatrix(
         Capability(
             Feature.LIST_ORDERS,
             DOC,
-            f"{_RUN}: GET orders -> {{limit, offset, total_count, orders[]}}; {_REF}: order fields",
+            f"{_DOCS}/orders: GET orders?limit=&offset=&status=, sorted oldest to newest; "
+            f"{_RUN}: envelope {{limit, offset, total_count, orders[]}}",
             _CHECKED,
-            notes="Envelope verified, but the store has no orders, so the order and line "
-            "schema is not yet observed.",
+            notes="Order and item fields are documented but unobserved (no orders yet). "
+            "status filter values: payment_success, fulfilled, refunded.",
         ),
-        Capability(Feature.GET_ORDER, DOC, f"{_REF}: GET orders/{{id}}", _CHECKED),
+        Capability(Feature.GET_ORDER, DOC, f"{_DOCS}/orders: GET orders/{{id}}", _CHECKED),
         Capability(
             Feature.GET_INVENTORY,
             VERIFIED,
             f"{_RUN}: product.stock_available (integer)",
             _CHECKED,
+            notes="Documented as number: 'excluding further restrictions due to selected options'.",
         ),
         Capability(
             Feature.PAGINATION,
@@ -59,76 +65,97 @@ LECTRONZ_V1 = CapabilityMatrix(
             f"{_RUN}: offset/limit with total_count; default limit 20, maximum 150 "
             "(HTTP 400 above), negative offset is HTTP 400",
             _CHECKED,
-            notes="Sort order and stability under concurrent inserts unknown.",
+            notes="api_docs: orders are sorted oldest to newest (new orders append); "
+            "product sort order is not documented; limit=0 returns only total_count.",
         ),
         Capability(
             Feature.STABLE_LISTING_IDS,
             DOC,
-            f"{_RUN}: product.id is an integer",
+            f"{_DOCS}/products: id 'Unique identifier of the product'; {_RUN}: integer",
             _CHECKED,
-            notes="Stability across edits/status changes not yet observed.",
         ),
         Capability(
             Feature.STABLE_VARIANT_IDS,
             DOC,
-            f"{_REF}: product_options[].choices[].id",
+            f"{_DOCS}/products: product_options[].choices[].id 'Unique identifier'",
             _CHECKED,
-            notes="Order items carry only option name/choice strings, not choice ids.",
+            notes="Order items carry only option name/choice strings, not choice ids, so "
+            "mapping order lines to variants relies on display text.",
         ),
         Capability(
             Feature.STABLE_ORDER_LINE_IDS,
-            UNKNOWN,
-            f"{_REF}: order item model has no id field",
+            UNSUPPORTED,
+            f"{_DOCS}/orders: item object has no id (product_id + position only)",
             _CHECKED,
-            notes="A deterministic fallback line key will be needed unless docs show an id.",
+            notes="A deterministic fallback line key is required (AGENTS.md section 8).",
         ),
         Capability(
             Feature.INCREMENTAL_ORDER_RETRIEVAL,
-            UNKNOWN,
-            "no updated-since filter or ordering parameter evidenced",
+            UNSUPPORTED,
+            f"{_DOCS}/orders: no created/updated-since filter or sort parameter",
             _CHECKED,
+            notes="Oldest-first ordering allows an offset checkpoint for new orders; status "
+            "changes on older orders need periodic re-reads (e.g. status filter).",
         ),
         Capability(
             Feature.VARIANT_STOCK,
             DOC,
-            f"{_REF}: choices[].stock_available (optional)",
+            f"{_DOCS}/product_option_choices: optional stock_available; null = unlimited",
             _CHECKED,
-            notes="Read only; semantics (absolute vs. per-option limit) unverified.",
         ),
         Capability(
             Feature.REFUND_STATUS,
             DOC,
-            f"{_REF}: order.status values payment_success, fulfilled, refunded",
+            f"{_DOCS}/orders: status 'refunded' = fully refunded",
             _CHECKED,
-            notes="The full status enumeration is not known.",
+            notes="No partial refund representation is documented.",
         ),
-        Capability(Feature.CANCELLATION_STATUS, UNKNOWN, "no evidence", _CHECKED),
-        Capability(Feature.WEBHOOKS, UNKNOWN, "no evidence", _CHECKED),
+        Capability(Feature.CANCELLATION_STATUS, UNKNOWN, f"{_DOCS}: not documented", _CHECKED),
+        Capability(Feature.WEBHOOKS, UNKNOWN, f"{_DOCS}: not documented", _CHECKED),
         Capability(
             Feature.RATE_LIMIT_HEADERS,
             UNKNOWN,
-            f"{_RUN}: no rate-limit or Retry-After headers on 200/400 responses",
+            f"{_DOCS}: not documented; {_RUN}: no rate-limit or Retry-After headers seen",
             _CHECKED,
-            notes="Limits may still exist; behaviour under throttling not observed.",
+            notes="Docs recommend limit=50 or less per request.",
         ),
-        Capability(Feature.SET_INVENTORY, UNKNOWN, "no evidence", _CHECKED),
+        Capability(
+            Feature.SET_INVENTORY,
+            DOC,
+            f"{_DOCS}: PATCH products/{{id}} and PATCH product_option_choices/{{id}} with "
+            "JSON {stock_available}; response is the updated object",
+            _CHECKED,
+            notes="The only writable product field. Not implemented; idempotency and "
+            "concurrency semantics undocumented.",
+        ),
         Capability(
             Feature.FULFILL_SHIPMENT,
             DOC,
-            f"{_REF}: PATCH orders/{{id}} with status=fulfilled, tracking_code, tracking_url",
+            f"{_DOCS}/orders: PATCH orders/{{id}}, JSON body {{status: 'fulfilled', "
+            "tracking_code, tracking_url}",
             _CHECKED,
-            notes="Parameters are sent as a query string by the reference plugin. Not "
-            "implemented in Phase 0.",
+            notes="tracking_code/tracking_url required when shipping_is_tracked. Response "
+            "body and idempotency undocumented. The reference plugin uses query parameters "
+            "instead. Not implemented.",
         ),
-        Capability(Feature.PARTIAL_FULFILLMENT, UNKNOWN, "no evidence", _CHECKED),
+        Capability(Feature.PARTIAL_FULFILLMENT, UNKNOWN, f"{_DOCS}: not documented", _CHECKED),
         Capability(
             Feature.TRACKING,
             DOC,
-            f"{_REF}: order.tracking_code, order.tracking_url",
+            f"{_DOCS}/orders: tracking_code, tracking_url; shipping_is_tracked flag",
             _CHECKED,
-            notes="Whether tracking is mandatory for fulfillment is unknown.",
         ),
-        Capability(Feature.PUBLISH_LISTING, UNKNOWN, "no evidence", _CHECKED),
-        Capability(Feature.UPDATE_PRICE, UNKNOWN, "no evidence", _CHECKED),
+        Capability(
+            Feature.PUBLISH_LISTING,
+            UNSUPPORTED,
+            f"{_DOCS}/products: no create endpoint documented",
+            _CHECKED,
+        ),
+        Capability(
+            Feature.UPDATE_PRICE,
+            UNSUPPORTED,
+            f"{_DOCS}/products: PATCH is 'limited to updating ... stock_available'",
+            _CHECKED,
+        ),
     ),
 )

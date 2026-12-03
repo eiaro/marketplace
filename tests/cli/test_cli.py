@@ -119,7 +119,8 @@ def test_capabilities_json() -> None:
     assert result.exit_code == 0
     (matrix,) = json.loads(result.stdout)
     states = {c["feature"]: c["state"] for c in matrix["capabilities"]}
-    assert states["set_inventory"] == "unknown"
+    assert states["set_inventory"] == "documented_unverified"
+    assert states["update_price"] == "unsupported"
     assert states["list_listings"] == "supported_verified"
     assert all(c["state"] != "supported_verified" for c in matrix["capabilities"] if c["write"])
 

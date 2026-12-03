@@ -5,6 +5,9 @@ All notable changes are documented here. Versioning will follow SemVer once rele
 ## [Unreleased]
 
 ### Added
+- Lectronz capability matrix and contract docs updated from the official API reference
+  (https://lectronz.com/api_docs): stock writes and JSON-body fulfilment documented; order line
+  ids, incremental retrieval, listing creation and price updates marked unsupported.
 - Lectronz contract verified with an authenticated store token (read-only): list envelope, pagination limits, product fields; sanitized real product fixture.
 - MIT license (owner approval 2026-12-03, ADR-0005).
 - Phase 0 foundation: Python project (uv, ruff, mypy, pytest), CI and Dependabot configuration.
