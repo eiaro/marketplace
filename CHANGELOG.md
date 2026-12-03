@@ -5,6 +5,14 @@ All notable changes are documented here. Versioning will follow SemVer once rele
 ## [Unreleased]
 
 ### Added
+- Phase 1 start: SQLite state database (ADR-0008) with explicit, numbered migrations
+  (`db status`, `db upgrade --apply` with automatic backup of existing databases, `db backup`).
+- Part ↔ listing mappings with append-only version history and no deletion
+  (`mapping add` preview/`--apply`, `mapping list`, `mapping deactivate`), `listings list --unmapped`.
+- Share-based exposure quotas with a configurable limit, `policy.exposure.max_percent`
+  (ADR-0010); unit price from pack price, ROUND_HALF_UP to 4 dp (ADR-0011); no personal data is
+  persisted (ADR-0009).
+- `doctor` checks the state database schema.
 - Lectronz capability matrix and contract docs updated from the official API reference
   (https://lectronz.com/api_docs): stock writes and JSON-body fulfilment documented; order line
   ids, incremental retrieval, listing creation and price updates marked unsupported.

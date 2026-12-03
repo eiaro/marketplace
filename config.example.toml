@@ -13,8 +13,18 @@ token_env = "MARKETPLACE_INVENTREE_TOKEN"
 # allow_insecure_http = false                   # only for a trusted private network
 
 [policy]
-# Phase 0 supports read-only mode only; no external writes are implemented.
+# Only read-only mode exists: no external writes are implemented.
 mode = "read-only"
+
+[policy.exposure]
+# Upper bound for the sum of share_percent over the active mappings of one part (ADR-0010).
+# 100 = never expose more than the physical stock. Values above 100 deliberately over-commit.
+max_percent = 100
+
+[storage]
+# Local integration state (SQLite, ADR-0008). No personal data is stored (ADR-0009).
+# Create or migrate it with: marketplace db upgrade --apply
+path = "marketplace.db"
 
 [http.timeouts]
 connect = 5.0

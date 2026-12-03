@@ -12,48 +12,43 @@ from __future__ import annotations
 
 import json
 import sys
-import unicodedata
 from contextlib import ExitStack
-from dataclasses import asdict
-from enum import IntEnum
+from dataclasses import asdict, replace
 from functools import partial
-from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from marketplace import __version__
-from marketplace.adapters.http import HttpOptions
-from marketplace.adapters.inventree.client import InvenTreeClient
+from marketplace.adapters.persistence.sqlite import schema_status
 from marketplace.adapters.providers.lectronz.capabilities import LECTRONZ_V1
-from marketplace.adapters.providers.lectronz.client import LectronzReader
 from marketplace.application.doctor import CheckStatus, DoctorReport, StoreProbe, run_doctor
 from marketplace.application.listings import ListingsReport, StoreSource, collect_listings
+from marketplace.application.mappings import unmapped
 from marketplace.application.ports import InvenTreeReader, ProviderReader
-from marketplace.config.settings import (
-    Config,
-    ConfigError,
-    StoreSettings,
-    load_config,
-    resolve_config_path,
-    resolve_secret,
+from marketplace.cli import db as db_commands
+from marketplace.cli import mapping as mapping_commands
+from marketplace.cli.common import (
+    ConfigOption,
+    ExitCode,
+    JsonOption,
+    inventree_client,
+    mapping_repository,
+    store_reader,
 )
+from marketplace.cli.common import err as _err
+from marketplace.cli.common import load as _load
+from marketplace.cli.common import terminal_safe as _terminal_safe
+from marketplace.config.settings import ConfigError, StoreSettings, resolve_secret
 from marketplace.domain.capabilities import CapabilityMatrix
-from marketplace.runtime.logging import configure_logging
 
-
-class ExitCode(IntEnum):
-    OK = 0
-    INTERNAL = 1
-    CONFIG = 2
-    FAILURE = 3
-    PARTIAL = 4
+__all__ = ["ExitCode", "app", "main"]
 
 
 PROVIDER_CAPABILITIES: dict[str, CapabilityMatrix] = {"lectronz": LECTRONZ_V1}
 
 app = typer.Typer(
-    help="Headless marketplace integration for InvenTree (Phase 0: read-only).",
+    help="Headless marketplace integration for InvenTree (read-only towards external systems).",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -61,57 +56,8 @@ config_app = typer.Typer(help="Inspect and validate configuration.", no_args_is_
 app.add_typer(config_app, name="config")
 listings_app = typer.Typer(help="Inspect marketplace listings (read-only).", no_args_is_help=True)
 app.add_typer(listings_app, name="listings")
-
-ConfigOption = Annotated[
-    Path | None,
-    typer.Option(
-        "--config",
-        "-c",
-        help="Configuration file (default: $MARKETPLACE_CONFIG, then ./marketplace.toml).",
-    ),
-]
-JsonOption = Annotated[bool, typer.Option("--json", help="Machine-readable JSON on stdout.")]
-
-
-def _err(message: str) -> None:
-    typer.echo(message, err=True)
-
-
-def _load(config_path: Path | None) -> Config:
-    path = resolve_config_path(config_path)
-    try:
-        config = load_config(path)
-    except ConfigError as error:
-        _err(f"error: {error}")
-        raise typer.Exit(ExitCode.CONFIG) from None
-    configure_logging(config.logging.level, config.logging.format)
-    return config
-
-
-def _http_options(config: Config, ca_bundle: Path | None = None) -> HttpOptions:
-    return HttpOptions(timeouts=config.http.timeouts, retry=config.http.retry, ca_bundle=ca_bundle)
-
-
-def _store_reader(config: Config, store: StoreSettings, stack: ExitStack) -> LectronzReader:
-    """Build the read-only adapter for a store; its credential is resolved lazily."""
-    token = resolve_secret(store.credential)
-    reader = LectronzReader(
-        store_id=store.id, token=token.get_secret_value(), options=_http_options(config)
-    )
-    stack.callback(reader.close)
-    return reader
-
-
-def _terminal_safe(text: str | None, width: int | None = None) -> str:
-    """Strip control/format characters from untrusted provider text before printing."""
-    if text is None:
-        return "-"
-    cleaned = "".join(
-        " " if unicodedata.category(ch).startswith(("C", "Z")) and ch != " " else ch for ch in text
-    )
-    if width is not None and len(cleaned) > width:
-        cleaned = cleaned[: width - 1] + "\u2026"
-    return cleaned
+app.add_typer(db_commands.app, name="db")
+app.add_typer(mapping_commands.app, name="mapping")
 
 
 @app.command()
@@ -128,23 +74,18 @@ def doctor(config_path: ConfigOption = None, as_json: JsonOption = False) -> Non
     with ExitStack() as stack:
 
         def inventree_factory() -> InvenTreeReader:
-            token = resolve_secret(config.inventree.credential)
-            client = InvenTreeClient(
-                base_url=config.inventree.url,
-                token=token.get_secret_value(),
-                options=_http_options(config, config.inventree.ca_bundle),
-            )
-            stack.callback(client.close)
-            return client
+            return inventree_client(config, stack)
 
         def store_factory(store: StoreSettings) -> ProviderReader:
-            return _store_reader(config, store, stack)
+            return store_reader(config, store, stack)
 
         probes = [
             StoreProbe(store.id, store.enabled, partial(store_factory, store))
             for store in config.stores
         ]
-        report = run_doctor(config, inventree_factory, probes)
+        report = run_doctor(
+            config, inventree_factory, probes, storage=partial(schema_status, config.storage.path)
+        )
 
     _print_report(report, as_json)
     if any(c.error_class == "configuration" for c in report.checks):
@@ -170,6 +111,9 @@ def listings_list(
     config_path: ConfigOption = None,
     provider: Annotated[str | None, typer.Option(help="Only stores of this provider.")] = None,
     store: Annotated[str | None, typer.Option(help="Only this store id.")] = None,
+    only_unmapped: Annotated[
+        bool, typer.Option("--unmapped", help="Only listings without an active mapping.")
+    ] = False,
     as_json: JsonOption = False,
 ) -> None:
     """List listings of the enabled stores. Read-only; no InvenTree access is needed."""
@@ -187,10 +131,14 @@ def listings_list(
 
     with ExitStack() as stack:
         sources = [
-            StoreSource(s.id, s.provider, partial(_store_reader, config, s, stack))
-            for s in selected
+            StoreSource(s.id, s.provider, partial(store_reader, config, s, stack)) for s in selected
         ]
         report = collect_listings(sources)
+        if only_unmapped:
+            mappings = mapping_repository(config, stack).list_mappings()
+            report = ListingsReport(
+                [replace(s, listings=tuple(unmapped(s.listings, mappings))) for s in report.stores]
+            )
 
     _print_listings(report, as_json)
     for failed in report.failed:

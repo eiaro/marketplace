@@ -20,6 +20,8 @@ Last verified: **2026-12-03**. Only items marked *verified* are relied on by cod
 | `GET /api/user/me/` | `MeUser`: `pk`, `username`, `is_staff`, `is_superuser`, `is_active`, `groups`, …; `?roles=true` adds roles |
 | `GET /api/user/me/roles/` | `Role`: `roles` = `{ruleset: ["view","add","change","delete"] \| null}`; rule sets: `admin, part_category, part, pricing, bom, stock_location, stock, build, purchase_order, sales_order, return_order, transfer_order` |
 
+| `GET /api/part/{id}/` | `Part`: `pk`, `full_name`, `IPN` (nullable), `active`, `salable`, `virtual`, `units` (nullable; `""` seen as empty) … Unknown id → 404. Verified live 2026-12-03 (read of one existing and one missing part). |
+
 ## Known for later phases (present in schema; semantics not yet verified)
 - Pagination: `limit`/`offset`; response `{count, next, previous, results}`. Default/maximum page size not documented.
 - Paths exist: `/api/part/`, `/api/stock/`, `/api/stock/location/`, `/api/order/so/` (filters include `status`, `updated_after`, `updated_before`, `ordering`, `search`), `/api/order/so-line/`, `/api/order/so-allocation/`, `/api/order/so/{id}/allocate/`, `/api/order/so/shipment/`, `/api/order/so/status/`.

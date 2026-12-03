@@ -15,7 +15,7 @@ from marketplace.application.compatibility import (
     Compatibility,
     assess_api_version,
 )
-from marketplace.application.ports import InvenTreeReader, ProviderReader
+from marketplace.application.ports import InvenTreeReader, ProviderReader, StorageStatus
 from marketplace.config.settings import Config, ConfigError
 from marketplace.domain.errors import ErrorClass, IntegrationError
 
@@ -180,13 +180,45 @@ class StoreProbe:
     factory: Callable[[], ProviderReader]
 
 
+def _check_storage(storage: Callable[[], StorageStatus]) -> CheckResult:
+    try:
+        status = storage()
+    except Exception as error:  # noqa: BLE001 - reported as a failed check, not swallowed
+        return CheckResult("storage", CheckStatus.FAIL, f"state database unreadable: {error}")
+    if not status.exists:
+        return CheckResult(
+            "storage",
+            CheckStatus.WARN,
+            "state database not initialised",
+            hint="Run 'marketplace db upgrade --apply' to create it.",
+        )
+    if status.version > status.latest:
+        return CheckResult(
+            "storage",
+            CheckStatus.FAIL,
+            f"schema {status.version} is newer than supported ({status.latest})",
+            hint="Upgrade the program or restore a backup matching this version.",
+        )
+    if status.version < status.latest:
+        return CheckResult(
+            "storage",
+            CheckStatus.WARN,
+            f"schema {status.version} is outdated (latest {status.latest})",
+            hint="Back up with 'marketplace db backup', then 'marketplace db upgrade --apply'.",
+        )
+    return CheckResult("storage", CheckStatus.OK, f"schema version {status.version} (current)")
+
+
 def run_doctor(
     config: Config,
     inventree_factory: Callable[[], InvenTreeReader],
     stores: Sequence[StoreProbe],
+    storage: Callable[[], StorageStatus] | None = None,
 ) -> DoctorReport:
     report = DoctorReport()
     report.checks.append(_check_policy(config))
+    if storage is not None:
+        report.checks.append(_check_storage(storage))
     report.checks.extend(_check_inventree(inventree_factory))
     if not stores:
         report.checks.append(

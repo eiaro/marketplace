@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from marketplace.adapters.inventree.client import InvenTreeClient
 from marketplace.adapters.providers.lectronz.client import LectronzReader
+from marketplace.cli import common
 from marketplace.cli import main as cli
 from tests.conftest import REPO_ROOT, load_fixture
 
@@ -41,15 +42,26 @@ def requests_seen(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
         return httpx.Response(status, json=body)
 
     transport = httpx.MockTransport(handler)
-    monkeypatch.setattr(cli, "InvenTreeClient", partial(InvenTreeClient, transport=transport))
-    monkeypatch.setattr(cli, "LectronzReader", partial(LectronzReader, transport=transport))
+    monkeypatch.setattr(common, "InvenTreeClient", partial(InvenTreeClient, transport=transport))
+    monkeypatch.setattr(common, "LectronzReader", partial(LectronzReader, transport=transport))
     return seen
 
 
+def example_config(tmp_path: Path, extra: str = "") -> Path:
+    """The example config, with its state database redirected into tmp_path."""
+    text = (REPO_ROOT / "config.example.toml").read_text(encoding="utf-8")
+    db = (tmp_path / "state.db").as_posix()
+    text = text.replace('path = "marketplace.db"', f'path = "{db}"')
+    assert db in text
+    path = tmp_path / "marketplace.toml"
+    path.write_text(text + extra, encoding="utf-8")
+    return path
+
+
 @pytest.fixture
-def env() -> dict[str, str]:
+def env(tmp_path: Path) -> dict[str, str]:
     return {
-        "MARKETPLACE_CONFIG": str(REPO_ROOT / "config.example.toml"),
+        "MARKETPLACE_CONFIG": str(example_config(tmp_path)),
         "MARKETPLACE_INVENTREE_TOKEN": INVENTREE_TOKEN,
         "MARKETPLACE_LECTRONZ_MAIN_TOKEN": LECTRONZ_TOKEN,
     }
@@ -64,7 +76,13 @@ def test_doctor_json_is_read_only_and_secret_free(
     result = runner.invoke(cli.app, ["doctor", "--json"], env=env)
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert payload["status"] == "ok"
+    assert payload["status"] == "warn"  # state database not created yet
+    assert {c["name"]: c["status"] for c in payload["checks"]}["storage"] == "warn"
+
+    assert runner.invoke(cli.app, ["db", "upgrade", "--apply"], env=env).exit_code == 0
+    result = runner.invoke(cli.app, ["doctor", "--json"], env=env)
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "ok", payload
     assert {c["name"] for c in payload["checks"]} >= {"inventree.server", "store.lectronz-main"}
     assert {r.method for r in requests_seen} == {"GET"}
     assert INVENTREE_TOKEN not in result.output
@@ -172,12 +190,9 @@ def test_listings_list_partial_failure_exit_codes(
         return httpx.Response(status, json=body)
 
     transport = httpx.MockTransport(handler)
-    monkeypatch.setattr(cli, "LectronzReader", partial(LectronzReader, transport=transport))
-    config = (REPO_ROOT / "config.example.toml").read_text(encoding="utf-8")
-    config += '\n[[stores]]\nid = "second"\nprovider = "lectronz"\ntoken_env = "SECOND_TOKEN"\n'
-    path = tmp_path / "two.toml"
-    path.write_text(config, encoding="utf-8")
-    env["MARKETPLACE_CONFIG"] = str(path)
+    monkeypatch.setattr(common, "LectronzReader", partial(LectronzReader, transport=transport))
+    second = '\n[[stores]]\nid = "second"\nprovider = "lectronz"\ntoken_env = "SECOND_TOKEN"\n'
+    env["MARKETPLACE_CONFIG"] = str(example_config(tmp_path, second))
 
     missing = runner.invoke(cli.app, ["listings", "list"], env=env)  # SECOND_TOKEN unset
     assert missing.exit_code == cli.ExitCode.CONFIG
@@ -216,3 +231,101 @@ def test_piped_output_is_utf8_even_on_legacy_code_pages() -> None:
         [sys.executable, "-c", script], capture_output=True, check=True, env=env
     )
     assert completed.stdout.decode("utf-8").strip() == "10 k\u03a9 \u2013 \u00b5F"
+
+
+ROUTES[("inventree.example.com", "/api/part/123/")] = (200, load_fixture("inventree/part_570.json"))
+ROUTES[("lectronz.com", "/api/v1/products/1001")] = (
+    200,
+    load_fixture("lectronz/products_page.json")["products"][0],
+)
+
+
+def test_db_lifecycle(env: dict[str, str], tmp_path: Path) -> None:
+    status = runner.invoke(cli.app, ["db", "status", "--json"], env=env)
+    assert json.loads(status.stdout)["exists"] is False
+
+    preview = runner.invoke(cli.app, ["db", "upgrade"], env=env)
+    assert preview.exit_code == 0
+    assert "preview only" in preview.stdout
+    assert not (tmp_path / "state.db").exists()
+
+    applied = runner.invoke(cli.app, ["db", "upgrade", "--apply"], env=env)
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(runner.invoke(cli.app, ["db", "status", "--json"], env=env).stdout)["current"]
+    assert "nothing to do" in runner.invoke(cli.app, ["db", "upgrade", "--apply"], env=env).stdout
+
+    target = tmp_path / "copy.db"
+    assert runner.invoke(cli.app, ["db", "backup", "--to", str(target)], env=env).exit_code == 0
+    assert target.exists()
+    again = runner.invoke(cli.app, ["db", "backup", "--to", str(target)], env=env)
+    assert again.exit_code == cli.ExitCode.FAILURE
+
+
+def test_mapping_commands_require_an_initialised_database(env: dict[str, str]) -> None:
+    result = runner.invoke(cli.app, ["mapping", "list"], env=env)
+    assert result.exit_code == cli.ExitCode.CONFIG
+    assert "db upgrade --apply" in result.stderr
+
+
+def test_mapping_add_preview_apply_list_unmapped_and_deactivate(
+    requests_seen: list[httpx.Request], env: dict[str, str]
+) -> None:
+    assert runner.invoke(cli.app, ["db", "upgrade", "--apply"], env=env).exit_code == 0
+    args = ["mapping", "add", "--part-id", "123", "--listing-id", "1001", "--units-per-pack", "5"]
+
+    unmapped = runner.invoke(cli.app, ["listings", "list", "--unmapped", "--json"], env=env)
+    assert len(json.loads(unmapped.stdout)["stores"][0]["listings"]) == 1
+
+    preview = runner.invoke(cli.app, args, env=env)
+    assert preview.exit_code == 0, preview.output
+    assert "2.5000 EUR per unit" in preview.stdout  # 12.5 / 5, ADR-0011
+    assert "preview only" in preview.stdout
+    assert json.loads(runner.invoke(cli.app, ["mapping", "list", "--json"], env=env).stdout) == []
+
+    applied = runner.invoke(cli.app, [*args, "--apply"], env=env)
+    assert applied.exit_code == 0, applied.output
+    (row,) = json.loads(runner.invoke(cli.app, ["mapping", "list", "--json"], env=env).stdout)
+    assert row["listing"] == "lectronz:lectronz-main:product:1001"
+    assert (row["part_id"], row["units_per_pack"], row["share_percent"]) == (123, 5, "100")
+
+    duplicate = runner.invoke(cli.app, [*args, "--apply"], env=env)
+    assert duplicate.exit_code == cli.ExitCode.FAILURE
+    assert "already mapped" in duplicate.stdout
+
+    unmapped = runner.invoke(cli.app, ["listings", "list", "--unmapped", "--json"], env=env)
+    assert json.loads(unmapped.stdout)["stores"][0]["listings"] == []
+
+    preview_off = runner.invoke(cli.app, ["mapping", "deactivate", "--id", str(row["id"])], env=env)
+    assert "preview only" in preview_off.stdout
+    off = runner.invoke(
+        cli.app, ["mapping", "deactivate", "--id", str(row["id"]), "--apply"], env=env
+    )
+    assert off.exit_code == 0, off.output
+    assert json.loads(runner.invoke(cli.app, ["mapping", "list", "--json"], env=env).stdout) == []
+    history = json.loads(
+        runner.invoke(cli.app, ["mapping", "list", "--all", "--json"], env=env).stdout
+    )
+    assert [(m["active"], m["version"]) for m in history] == [(False, 2)]
+
+    # Only reads ever leave the process.
+    assert {r.method for r in requests_seen} == {"GET"}
+
+
+def test_mapping_add_refuses_exposure_above_limit(
+    requests_seen: list[httpx.Request], env: dict[str, str]
+) -> None:
+    assert runner.invoke(cli.app, ["db", "upgrade", "--apply"], env=env).exit_code == 0
+    base = ["mapping", "add", "--part-id", "123", "--listing-id", "1001", "--units-per-pack", "5"]
+    result = runner.invoke(cli.app, [*base, "--share", "100.5"], env=env)
+    assert result.exit_code == cli.ExitCode.FAILURE
+    assert "exposed at 100.5%" in result.stdout
+    bad = runner.invoke(cli.app, [*base, "--share", "lots"], env=env)
+    assert bad.exit_code == cli.ExitCode.CONFIG
+
+
+def test_mapping_add_unknown_part(requests_seen: list[httpx.Request], env: dict[str, str]) -> None:
+    assert runner.invoke(cli.app, ["db", "upgrade", "--apply"], env=env).exit_code == 0
+    args = ["mapping", "add", "--part-id", "999", "--listing-id", "1001", "--units-per-pack", "1"]
+    result = runner.invoke(cli.app, [*args, "--apply"], env=env)
+    assert result.exit_code == cli.ExitCode.FAILURE
+    assert "part 999 does not exist" in result.stdout

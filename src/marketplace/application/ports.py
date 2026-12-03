@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Protocol
 
 from marketplace.domain.capabilities import CapabilityMatrix
-from marketplace.domain.listings import Listing
+from marketplace.domain.listings import ExternalRef, Listing
+from marketplace.domain.mapping import ListingMapping, NewMapping
 
 
 @dataclass(frozen=True)
@@ -72,3 +74,64 @@ class ListingReader(Protocol):
     def list_listings(self) -> ListingReadResult:
         """Read all listings of the store (bounded pagination). Read-only."""
         ...
+
+
+@dataclass(frozen=True)
+class InvenTreePart:
+    pk: int
+    full_name: str
+    ipn: str | None
+    active: bool
+    salable: bool
+    virtual: bool
+    units: str | None
+
+
+class PartReader(Protocol):
+    def get_part(self, part_id: int) -> InvenTreePart | None:
+        """Return the part, or None if it does not exist."""
+        ...
+
+
+class ListingLookup(Protocol):
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def store_id(self) -> str: ...
+
+    def get_listing(self, listing_id: str) -> Listing | None:
+        """Return one listing by its provider id, or None if it does not exist."""
+        ...
+
+
+class MappingRepository(Protocol):
+    def add(self, mapping: NewMapping, *, max_exposure_percent: Decimal) -> ListingMapping:
+        """Atomically check uniqueness and the part's exposure limit, then insert.
+
+        Raises DuplicateMappingError or ExposureLimitError.
+        """
+        ...
+
+    def deactivate(self, mapping_id: int) -> ListingMapping:
+        """Mark inactive (history is kept; mappings are never deleted)."""
+        ...
+
+    def get(self, mapping_id: int) -> ListingMapping | None: ...
+
+    def find_active(self, listing: ExternalRef) -> ListingMapping | None: ...
+
+    def list_mappings(
+        self, *, active_only: bool = True, part_id: int | None = None
+    ) -> Sequence[ListingMapping]: ...
+
+
+class StorageStatus(Protocol):
+    @property
+    def exists(self) -> bool: ...
+
+    @property
+    def version(self) -> int: ...
+
+    @property
+    def latest(self) -> int: ...

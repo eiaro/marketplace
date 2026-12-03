@@ -44,7 +44,7 @@ The documentation is **not** under `/api/v1/` (those URLs return 401 without a t
 | GET | `orders/{id}` | order object |
 | PATCH | `orders/{id}` | fulfilment; JSON `{status: "fulfilled", tracking_code, tracking_url}` |
 | GET | `products` | list *(verified)*; query parameters not documented beyond paging |
-| GET | `products/{id}` | product object |
+| GET | `products/{id}` | product object *(verified: same fields as the list; unknown id → 404)* |
 | PATCH | `products/{id}` | JSON `{stock_available}` only; returns the product |
 | GET | `product_option_choices/{id}` | choice object |
 | PATCH | `product_option_choices/{id}` | JSON `{stock_available}`; `null` = unlimited; returns the choice |

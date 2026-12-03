@@ -18,8 +18,8 @@ from pydantic import StrictBool, StrictInt, StrictStr
 
 from marketplace.adapters.http import HttpOptions, ReadOnlyHttpClient
 from marketplace.adapters.parsing import LenientModel, parse_model
-from marketplace.application.ports import InvenTreeServerInfo, InvenTreeUser
-from marketplace.domain.errors import ContractError
+from marketplace.application.ports import InvenTreePart, InvenTreeServerInfo, InvenTreeUser
+from marketplace.domain.errors import ContractError, IntegrationError
 
 SYSTEM = "inventree"
 
@@ -39,6 +39,16 @@ class _MeUser(LenientModel):
 
 class _Role(LenientModel):
     roles: dict[str, list[StrictStr] | None]
+
+
+class _Part(LenientModel):
+    pk: StrictInt
+    full_name: StrictStr
+    IPN: StrictStr | None = None
+    active: StrictBool
+    salable: StrictBool
+    virtual: StrictBool
+    units: StrictStr | None = None
 
 
 class InvenTreeClient:
@@ -88,3 +98,26 @@ class InvenTreeClient:
             _Role, self._http.get_json("api/user/me/roles/"), what="user roles", system=SYSTEM
         )
         return {name: frozenset(perms or ()) for name, perms in role.roles.items()}
+
+    def get_part(self, part_id: int) -> InvenTreePart | None:
+        """GET /api/part/{id}/ (schema 570 `Part`). Returns None on HTTP 404."""
+        if isinstance(part_id, bool) or not isinstance(part_id, int) or part_id <= 0:
+            raise ValueError("part_id must be a positive integer")
+        try:
+            payload = self._http.get_json(f"api/part/{part_id}/")
+        except IntegrationError as error:
+            if error.status_code == 404:
+                return None
+            raise
+        part = parse_model(_Part, payload, what="part", system=SYSTEM)
+        if part.pk != part_id:
+            raise ContractError(f"requested part {part_id} but received {part.pk}", system=SYSTEM)
+        return InvenTreePart(
+            pk=part.pk,
+            full_name=part.full_name,
+            ipn=part.IPN or None,
+            active=part.active,
+            salable=part.salable,
+            virtual=part.virtual,
+            units=part.units or None,
+        )

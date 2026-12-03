@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import tomllib
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -115,10 +116,23 @@ class StoreSettings(_Strict):
         return CredentialSource(token_env=self.token_env, token_file=self.token_file)
 
 
+class ExposureSettings(_Strict):
+    """Stock exposure limit (ADR-0010). Above 100 deliberately over-commits physical stock."""
+
+    max_percent: Decimal = Field(default=Decimal(100), gt=0, le=1000)
+
+
 class PolicySettings(_Strict):
-    """Write policy. Phase 0 implements no writes, so only read-only mode is accepted."""
+    """Write policy. No provider writes are implemented, so only read-only mode is accepted."""
 
     mode: Literal["read-only"] = "read-only"
+    exposure: ExposureSettings = ExposureSettings()
+
+
+class StorageSettings(_Strict):
+    """Local integration state (ADR-0008). Contains no personal data (ADR-0009)."""
+
+    path: Path = Path("marketplace.db")
 
 
 class LoggingSettings(_Strict):
@@ -131,6 +145,7 @@ class Config(_Strict):
     inventree: InvenTreeSettings
     stores: tuple[StoreSettings, ...] = ()
     policy: PolicySettings = PolicySettings()
+    storage: StorageSettings = StorageSettings()
     http: HttpSettings = HttpSettings()
     logging: LoggingSettings = LoggingSettings()
 
@@ -182,7 +197,12 @@ def load_config(path: Path) -> Config:
         raise ConfigError(f"cannot read configuration file {path}: {error.strerror}") from None
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"configuration file {path} is not valid TOML: {error}") from None
-    return parse_config(data)
+    config = parse_config(data)
+    if not config.storage.path.is_absolute():
+        # Relative state paths are relative to the configuration file, not the working dir.
+        storage = StorageSettings(path=path.resolve().parent / config.storage.path)
+        config = config.model_copy(update={"storage": storage})
+    return config
 
 
 def resolve_secret(source: CredentialSource, environ: Mapping[str, str] | None = None) -> SecretStr:

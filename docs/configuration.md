@@ -19,7 +19,9 @@ or mounted files.
 | `inventree.token_file` | no | — | mounted secret file; takes precedence over `token_env` |
 | `inventree.allow_insecure_http` | no | `false` | only for trusted private networks |
 | `inventree.ca_bundle` | no | — | PEM file for a private CA; verification cannot be disabled |
-| `policy.mode` | no | `read-only` | the only accepted value in Phase 0 |
+| `policy.mode` | no | `read-only` | the only accepted value; no external writes exist |
+| `policy.exposure.max_percent` | no | `100` | limit for the sum of mapping shares per part (ADR-0010); above 100 deliberately over-commits; max 1000 |
+| `storage.path` | no | `marketplace.db` | SQLite state database; a relative path is relative to the configuration file. Contains no personal data (ADR-0009) |
 | `http.timeouts.connect` / `.read` | no | `5` / `30` s | bounds: (0, 60] / (0, 300] |
 | `http.retry.max_attempts` | no | `3` | reads only; 1–10 |
 | `http.retry.backoff_base_seconds` / `backoff_max_seconds` | no | `0.5` / `30` | exponential, full jitter |

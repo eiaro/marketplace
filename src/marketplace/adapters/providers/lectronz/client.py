@@ -206,3 +206,23 @@ class LectronzReader:
             listings=tuple(listings[key] for key in sorted(listings)),
             warnings=tuple(warnings),
         )
+
+    def get_listing(self, listing_id: str) -> Listing | None:
+        """GET products/{id} (api_docs/products). Returns None on HTTP 404."""
+        if not listing_id.isdigit():
+            raise ValueError("Lectronz product ids are positive integers")
+        path = f"products/{int(listing_id)}"
+        try:
+            payload = self._http.get_json(path)
+        except IntegrationError as error:
+            if error.status_code == 404:
+                return None
+            raise
+        if isinstance(payload, dict) and "errors" in payload:
+            raise ContractError(f"GET {path} returned an error envelope", system=SYSTEM)
+        product = parse_model(_Product, payload, what="product", system=SYSTEM)
+        if str(product.id) != str(int(listing_id)):
+            raise ContractError(
+                f"requested product {listing_id} but received {product.id}", system=SYSTEM
+            )
+        return self._to_listing(product)

@@ -1,0 +1,22 @@
+{
+  "pk": 123,
+  "name": "AT90S1200-4SI",
+  "full_name": "AT90S1200-4SI",
+  "IPN": "IC-0001",
+  "description": "Placeholder part",
+  "active": true,
+  "salable": true,
+  "virtual": false,
+  "assembly": false,
+  "is_template": false,
+  "trackable": false,
+  "units": "",
+  "in_stock": 50.0,
+  "unallocated_stock": 50.0,
+  "allocated_to_sales_orders": 0.0,
+  "starred": false,
+  "thumbnail": "/static/img/blank_image.thumbnail.png",
+  "category_name": "ICs",
+  "barcode_hash": "",
+  "unexpected_future_field": 1
+}
